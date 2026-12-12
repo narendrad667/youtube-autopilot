@@ -1,12 +1,14 @@
 """Video assembly for the YouTube autopilot — FFmpeg only, no paid tools.
 
-Video: every scene image gets a VISIBLE Ken Burns move — fast zoom-in /
-zoom-out (1.0x to 1.3x) and slow pans (left, right, up, down) cycling
-across images, plus a slight saturation/contrast punch — so the video
-never looks static. 0.6s crossfades between images, exactly like the
-earlier What If videos. One image shows for ~5 seconds (4 images per
-scene, scene-matched), and the holds are sized to the narration so the
-video length equals the spoken length.
+Video: each slot is either a real stock-video clip (Pexels, trimmed or
+looped to the slot length — real motion) or a still photo with a VISIBLE
+Ken Burns move — fast zoom-in / zoom-out (1.0x to 1.3x) and slow pans
+(left, right, up, down) cycling across images, plus a slight
+saturation/contrast punch — so the video never looks static. 0.6s
+crossfades between segments, exactly like the earlier What If videos.
+One visual shows for ~5 seconds (4 per scene, scene-matched), and the
+holds are sized to the narration so the video length equals the spoken
+length.
 Audio: scene narration (concatenated) + a synthesised ambient music bed
 (sine pads + brown noise — original, never a paid library track) + a short
 synthesised SFX at each scene start, matched to the scene's SFX cue.
@@ -107,26 +109,47 @@ def synth_bed(duration, out_path):
     run(cmd, "music bed")
 
 
-def assemble(scene_images, timings, scenes, work_dir, out_path,
+def _norm_media(scene_media):
+    """Accept media items as {"kind", "path"} dicts (from media.py) or
+    plain image paths (older callers). Returns a list of lists of
+    (kind, path) with kind "video" or "image"."""
+    norm = []
+    for scene in scene_media:
+        row = []
+        for item in scene:
+            if isinstance(item, dict):
+                row.append((item.get("kind", "image"), item["path"]))
+            else:
+                row.append(("image", item))
+        norm.append(row)
+    return norm
+
+
+def assemble(scene_media, timings, scenes, work_dir, out_path,
              srt_path=None):
-    """scene_images: list of lists (one list per scene, ~4 images each).
-    timings: [{duration}] per scene. scenes: script scenes (for SFX cues).
-    Each image holds for scene_duration / images_in_scene (~5s).
-    srt_path: optional .srt to burn into the video as captions
+    """scene_media: list of lists (one list per scene, ~4 visuals each);
+    each visual is {"kind": "video"|"image", "path": ...} or a plain
+    image path. timings: [{duration}] per scene. scenes: script scenes
+    (for SFX cues). Each visual holds for scene_duration / visuals_in_scene
+    (~5s). Video clips are trimmed (or looped) to their hold; photos get
+    Ken Burns. srt_path: optional .srt to burn into the video as captions
     (white DejaVu Sans, black outline, bottom-centre).
     Builds out_path mp4."""
+    media = _norm_media(scene_media)
     n_scenes = len(timings)
-    assert len(scene_images) == n_scenes, "need one image list per scene"
-    images = [p for scene in scene_images for p in scene]
+    assert len(media) == n_scenes, "need one visual list per scene"
+    segments = [p for scene in media for p in scene]
+    n_seg = len(segments)
+    n_clips = sum(1 for kind, _ in segments if kind == "video")
     total = sum(t["duration"] for t in timings)
-    print("Assembling %.1fs video from %d images" % (total, len(images)))
+    print("Assembling %.1fs video from %d segments (%d video clips, "
+          "%d photos)" % (total, n_seg, n_clips, n_seg - n_clips))
 
-    # --- base hold durations (scene duration split across its images) ---
+    # --- base hold durations (scene duration split across its visuals) ---
     base = []
     for i, t in enumerate(timings):
-        k = len(scene_images[i])
+        k = len(media[i])
         base += [t["duration"] / k] * k
-    n_img = len(images)
 
     # --- synthesise bed + SFX files ---
     bed = os.path.join(work_dir, "bed.wav")
@@ -150,9 +173,15 @@ def assemble(scene_images, timings, scenes, work_dir, out_path,
     # 0..frames-1 so the zoom/pan actually animates. With -loop 1 the
     # zoompan state reset every frame and the picture was frozen — the
     # Ken Burns never moved in any earlier video.
+    # Video clips are fed with -stream_loop -1 -t <hold> so a short clip
+    # loops to fill its hold; a longer clip is trimmed to it.
     cmd = ["ffmpeg", "-y", "-v", "error"]
-    for j, img in enumerate(images):
-        cmd += ["-i", img]
+    for j, (kind, path) in enumerate(segments):
+        if kind == "video":
+            seg = base[j] + (XFADE if j < n_seg - 1 else 0.0)
+            cmd += ["-stream_loop", "-1", "-t", "%.3f" % seg, "-i", path]
+        else:
+            cmd += ["-i", path]
     audio_inputs = []
     for t in timings:
         audio_inputs.append(t["audio"])
@@ -160,18 +189,25 @@ def assemble(scene_images, timings, scenes, work_dir, out_path,
     for a in audio_inputs:
         cmd += ["-i", a]
     cmd += ["-i", bed]
-    sfx_start_idx = len(images) + n_audio + 1
+    sfx_start_idx = len(segments) + n_audio + 1
     for path, _ in sfx_files:
         cmd += ["-i", path]
 
     filters = []
-    # video: Ken Burns per image — VISIBLE motion, 6 move types cycling
-    # (fast zoom-in, fast zoom-out, pan right/left/down/up + slow zoom).
-    # Pan distance uses the frame count of this image's hold so the move
-    # spans the whole hold.
-    for j in range(n_img):
-        seg = base[j] + (XFADE if j < n_img - 1 else 0.0)
+    # video: real clips play as-is (scaled/cropped); photos get Ken Burns
+    # — VISIBLE motion, 6 move types cycling (fast zoom-in, fast zoom-out,
+    # pan right/left/down/up + slow zoom). Pan distance uses the frame
+    # count of this segment's hold so the move spans the whole hold.
+    for j in range(n_seg):
+        seg = base[j] + (XFADE if j < n_seg - 1 else 0.0)
         frames = max(1, int(round(seg * FPS)))
+        kind = segments[j][0]
+        if kind == "video":
+            filters.append(
+                "[%d:v]scale=%d:%d:force_original_aspect_ratio=increase,"
+                "crop=%d:%d,fps=%d,format=yuv420p,settb=AVTB[v%d]"
+                % (j, W, H, W, H, FPS, j))
+            continue
         move = j % 6
         cx, cy = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
         if move == 0:      # zoom in (fast, visible)
@@ -201,10 +237,10 @@ def assemble(scene_images, timings, scenes, work_dir, out_path,
     # xfade chain
     cur = "v0"
     acc_dur = base[0]
-    for k in range(1, n_img):
+    for k in range(1, n_seg):
         offset = acc_dur
         acc_dur += base[k]
-        out_lbl = "xf%d" % k if k < n_img - 1 else "vout"
+        out_lbl = "xf%d" % k if k < n_seg - 1 else "vout"
         filters.append("[%s][v%d]xfade=transition=fade:duration=%.2f:offset=%.3f[%s]"
                        % (cur, k, XFADE, offset, out_lbl))
         cur = out_lbl
@@ -223,12 +259,12 @@ def assemble(scene_images, timings, scenes, work_dir, out_path,
     # and stall the concat filter)
     for i in range(n_audio):
         filters.append("[%d:a]aresample=44100,aformat=channel_layouts=stereo[a%d]"
-                       % (n_img + i, i))
+                       % (n_seg + i, i))
     concat_inputs = "".join("[a%d]" % i for i in range(n_audio))
     filters.append("%sconcat=n=%d:v=0:a=1[narr]" % (concat_inputs, n_audio))
     # mix: narration + bed (quiet) + delayed SFX
     filters.append("[%d:a]volume=0.08,aformat=channel_layouts=stereo[bed]"
-                   % (n_img + n_audio))
+                   % (n_seg + n_audio))
     for s_i, (path, start) in enumerate(sfx_files):
         idx = sfx_start_idx + s_i
         delay_ms = int(start * 1000)
