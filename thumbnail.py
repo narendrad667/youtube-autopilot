@@ -83,7 +83,8 @@ def make_thumbnail(bg_image, text, out_path):
     img = ImageEnhance.Contrast(img).enhance(1.18)
     img = ImageEnhance.Sharpness(img).enhance(1.3)
     img = _vignette(img)
-    _red_circle_arrow(img)
+    # No fixed red circle/arrow: FLUX composition varies (person may be
+    # left or right), so a fixed circle can land on the face.
     draw = ImageDraw.Draw(img)
     font = _font(118)
     lines = _wrap(text.upper(), font, draw, W - 140)
