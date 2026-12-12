@@ -1,22 +1,20 @@
-"""Scene images for the YouTube autopilot — free, no key required.
+"""Scene images for the YouTube autopilot — AI-generated first, free.
 
-Primary: Openverse (api.openverse.org, free, no key) — real CC photos.
-  Chosen 2026-11-15 after Pollinations started returning HTTP 402
-  Payment Required from GitHub Actions runners (shared egress IPs are
-  rate-limited there), which killed test run #7 at the image stage even
-  though script + TTS had already succeeded. Openverse is a fast search
-  API, so images fetch in seconds instead of ~45s of AI generation.
-Fallback 1: Pollinations (image.pollinations.ai, free, no key, FLUX).
-  One try only — it 402s/503s from runners, so no retry loop. Kept as a
-  backup for prompts where Openverse finds nothing. Pollinations stamps a
-  small "pollinations.ai" logo bottom-right even with nologo=true, so its
-  images have the bottom 7% cropped off with Pillow (verified: logo gone).
-Fallback 2: Pexels (free API, needs PEXELS_API_KEY) — real stock photos.
+Primary (2026-12-12): Cloudflare Workers AI FLUX.1 [schnell] — free
+tier 10,000 neurons/day (~170 images at 1024x576, 4 steps), no card.
+3 videos/day x 52 images + 3 thumbnails = ~159/day fits the free tier.
+Needs CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN env (GitHub secrets).
+Fallback 1: Pexels (free API, needs PEXELS_API_KEY) — real stock photos.
+Fallback 2: Openverse (api.openverse.org, free, no key) — real CC photos.
+Fallback 3: Pollinations (image.pollinations.ai, FLUX). One try only —
+it 402s/503s from GitHub runners. Its images have the bottom 7% cropped
+off with Pillow to remove the stamped logo (verified: logo gone).
 
 Never-fail rule: if every source fails for one image, the most recent
 successfully downloaded image is reused for that slot instead of killing
 the whole video — one bad image must never waste a 40-minute run.
 """
+import base64
 import hashlib
 import json
 import os
@@ -72,6 +70,81 @@ def _is_landscape(path):
         with Image.open(path) as img:
             return img.size[0] >= img.size[1]
     except Exception:
+        return False
+
+
+# Set True after a quota/auth failure so the rest of the run goes
+# straight to fallbacks instead of burning time on every slot.
+_CF_DEAD = False
+_CF_CALLS = 0
+# Per-video cap: 52 scene images + 1 thumbnail + a few retries. Keeps
+# 3 parallel jobs inside the 10,000 free neurons/day (~170 images).
+_CF_MAX_CALLS = 58
+
+
+def fetch_cloudflare(prompt, out_path, timeout=90):
+    """Generate one image with Cloudflare Workers AI FLUX.1 [schnell].
+
+    1024x576 (16:9) at 4 steps = ~57.6 neurons, so the free tier's
+    10,000 neurons/day covers ~170 images. Upscaled to 1280x720 with
+    Lanczos + mild sharpening so assemble.py gets HD-size input.
+    True on success."""
+    global _CF_DEAD, _CF_CALLS
+    account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+    token = os.environ.get("CLOUDFLARE_API_TOKEN")
+    if _CF_DEAD or not account_id or not token:
+        return False
+    if _CF_CALLS >= _CF_MAX_CALLS:
+        print("Cloudflare: per-video cap reached, using fallbacks")
+        _CF_DEAD = True
+        return False
+    _CF_CALLS += 1
+    url = ("https://api.cloudflare.com/client/v4/accounts/%s/ai/run/"
+           "@cf/black-forest-labs/flux-1-schnell" % account_id)
+    body = json.dumps({
+        "prompt": (prompt + ", cinematic photorealistic, dramatic "
+                   "lighting, ultra detailed, 16:9, no text, no words, "
+                   "no watermark"),
+        "width": 1024, "height": 576, "steps": 4,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url, data=body, method="POST",
+        headers={"Authorization": "Bearer " + token,
+                 "Content-Type": "application/json",
+                 "User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        b64 = (data.get("result") or {}).get("image")
+        if not data.get("success") or not b64:
+            print("Cloudflare bad reply: %s" % str(data)[:200])
+            return False
+        blob = base64.b64decode(b64)
+        if len(blob) < 5000:
+            print("Cloudflare image too small (%d bytes)" % len(blob))
+            return False
+        tmp = out_path + ".cf"
+        with open(tmp, "wb") as f:
+            f.write(blob)
+        if not _valid_image(tmp):
+            os.remove(tmp)
+            return False
+        from PIL import Image, ImageFilter
+        img = Image.open(tmp).convert("RGB")
+        img = img.resize((1280, 720), Image.LANCZOS)
+        img = img.filter(ImageFilter.UnsharpMask(radius=2, percent=60,
+                                                  threshold=2))
+        img.save(out_path, "JPEG", quality=92)
+        os.remove(tmp)
+        return True
+    except urllib.error.HTTPError as e:
+        print("Cloudflare HTTP %s" % e.code)
+        if e.code in (401, 403, 429):
+            # Bad token or daily neurons exhausted: stop for this run.
+            _CF_DEAD = True
+        return False
+    except Exception as e:
+        print("Cloudflare failed: %s" % e)
         return False
 
 
@@ -191,18 +264,20 @@ def _query_variants(prompt):
 
 
 def fetch_image(prompt, out_path, pexels_key=None):
-    """Fetch one scene image: Openverse first, Pollinations (1 try), then
-    Pexels (if a key is set). Returns (ok, engine)."""
+    """Fetch one scene image: Cloudflare FLUX first (AI-generated, HD),
+    then Pexels, Openverse, Pollinations (1 try). Returns (ok, engine)."""
+    if fetch_cloudflare(prompt, out_path):
+        return True, "cloudflare-flux"
+    if pexels_key:
+        for query in _query_variants(prompt):
+            if fetch_pexels(query, out_path, pexels_key):
+                return True, "pexels"
     for query in _query_variants(prompt):
         if fetch_openverse(query, out_path):
             return True, "openverse"
         time.sleep(OPENVERSE_PACE_S)
     if fetch_pollinations(prompt, out_path):
         return True, "pollinations"
-    if pexels_key:
-        for query in _query_variants(prompt):
-            if fetch_pexels(query, out_path, pexels_key):
-                return True, "pexels"
     return False, "none"
 
 

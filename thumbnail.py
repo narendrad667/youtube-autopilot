@@ -36,11 +36,14 @@ def _wrap(text, font, draw, max_w):
 def make_thumbnail(bg_image, text, out_path):
     img = Image.open(bg_image).convert("RGB")
     img = img.resize((W, H))
-    img = ImageEnhance.Brightness(img).enhance(0.55)
-    img = ImageEnhance.Color(img).enhance(0.85)
+    # Keep the FLUX background vivid — only a bottom gradient for text
+    # contrast, no overall darkening (viral thumbnails pop, not dim).
+    img = ImageEnhance.Color(img).enhance(1.25)
+    img = ImageEnhance.Contrast(img).enhance(1.1)
     overlay = Image.new("L", (W, H), 0)
     od = ImageDraw.Draw(overlay)
-    od.rectangle([0, H - 420, W, H], fill=200)
+    for y in range(H - 420, H):
+        od.line([(0, y), (W, y)], fill=int(215 * (y - (H - 420)) / 420))
     black = Image.new("RGB", (W, H), (0, 0, 0))
     img = Image.composite(black, img, overlay)
     draw = ImageDraw.Draw(img)

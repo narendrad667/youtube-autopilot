@@ -5,12 +5,12 @@ Sources (all public RSS, no key, no YouTube quota):
 - Competitor channels' YouTube RSS feeds (15 newest videos each):
   What If (Underknown), Kurzgesagt, RealLifeLore.
 - Google News RSS: Earth / nature / science searches.
-Gemini reads those signals and picks 6 fresh What If topics for today,
+Gemini reads those signals and picks 3 fresh What If topics for today,
 inspired by what's trending and what competitors just posted — never a
 copy of a competitor's title, and never a topic from the used pool.
 If Gemini or a feed fails, the missing slots are filled from the
-102-topic pool rotation, so topics_today.json always has 6 topics.
-Run once per day by the 'plan' job in the daily workflow; the 6 video
+102-topic pool rotation, so topics_today.json always has 3 topics.
+Run once per day by the 'plan' job in the daily workflow; the 3 video
 jobs read topics_today.json (and fall back to the pool if it is missing).
 """
 import datetime
@@ -42,12 +42,12 @@ USER_AGENT = "FreeAiTools-YT-Autopilot/1.0"
 
 
 def pick_topic(index):
-    """Pool rotation: 102 topics, 6/day, no repeat for 17 days from go-live.
-    Returns (topic, cycle) — cycle 0 for the first 17 days."""
+    """Pool rotation: 102 topics, 3/day, no repeat for 34 days from go-live.
+    Returns (topic, cycle) — cycle 0 for the first 34 days."""
     with open(TOPICS_FILE) as f:
         topics = json.load(f)
     days = max(0, datetime.date.today().toordinal() - START_ORDINAL)
-    slot = days * 6 + index
+    slot = days * 3 + index
     return topics[slot % len(topics)], slot // len(topics)
 
 
@@ -89,7 +89,7 @@ def gather_signals():
     return signals
 
 
-def pick_trending_topics(api_key, signals, used, count=6):
+def pick_trending_topics(api_key, signals, used, count=3):
     """Ask Gemini for `count` fresh What If topics from today's signals."""
     comp_lines = []
     for name, titles in signals["competitors"].items():
@@ -141,11 +141,11 @@ def main():
     with open(TOPICS_FILE) as f:
         pool = json.load(f)
     signals = gather_signals()
-    topics = pick_trending_topics(api_key, signals, pool, count=6)
+    topics = pick_trending_topics(api_key, signals, pool, count=3)
     print("Gemini trending topics: %d" % len(topics))
     # Fill any missing slots from the pool rotation (today's slots).
     i = 0
-    while len(topics) < 6:
+    while len(topics) < 3:
         t, _ = pick_topic(i)
         if t not in topics:
             topics.append(t)

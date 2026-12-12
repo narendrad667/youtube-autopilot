@@ -1,31 +1,34 @@
 """One-video orchestrator for the YouTube autopilot.
 
-Usage: python run_one.py <job_index 0-5> [work_dir]
+Usage: python run_one.py <job_index 0-2> [work_dir]
   - Topic: today's trending pick from topics_today.json (written by the
     plan job from competitor RSS + trending news); falls back to the
     102-topic pool rotation, then to a Gemini fresh topic.
   - Gemini writes the script (super hook + hook every ~60s).
-  - Edge TTS (fallback gTTS) narrates scene by scene.
-  - Pollinations fetches 4 images per scene — one every ~5s
-    (Openverse/Pexels fallback if a fetch fails).
-  - FFmpeg assembles the 4-5 min video with Ken Burns + SFX + music bed.
-  - Pillow builds the thumbnail.
-  - YouTube Data API uploads it (private + staggered publishAt).
+  - Edge TTS (fallback Kokoro, then gTTS) narrates scene by scene.
+  - Cloudflare FLUX generates every scene image in HD (4 slots/scene,
+    one visual every ~5s; Pexels/Openverse only as fallback).
+  - FFmpeg assembles the 4-5 min video with Ken Burns + SFX + music.
+  - FLUX background + Pillow bold text builds the thumbnail.
+  - YouTube Data API uploads it (private + publishAt at USA peak
+    hours 08:00/12:00/16:00 Eastern).
 
 Env required: GEMINI_API_KEY, YT_CLIENT_ID, YT_CLIENT_SECRET,
-YT_REFRESH_TOKEN. Optional: PEXELS_API_KEY, TTS_VOICE, DRY_RUN=1 (build
-the video but skip the upload — used for the first local test).
+YT_REFRESH_TOKEN. Optional: CLOUDFLARE_ACCOUNT_ID,
+CLOUDFLARE_API_TOKEN, PEXELS_API_KEY, TTS_VOICE, DRY_RUN=1 (build
+the video but skip the upload — used for test runs).
 """
 import datetime
 import json
 import os
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from assemble import assemble
 from captions import write_srt
-from images import fetch_scene_images
+from media import fetch_scene_media
 from script_gen import generate_script, generate_fresh_topic
 from thumbnail import make_thumbnail
 from trends import pick_topic, TOPICS_FILE, TODAY_FILE
@@ -34,16 +37,30 @@ from upload import upload_full
 
 
 def publish_at_for(index):
-    """Stagger releases through the day: 07:00 IST + 3h per video
-    (07:00, 10:00, 13:00, 16:00, 19:00, 22:00 IST) so all 6 land on the
-    same day. Returns an RFC3339 UTC timestamp, or None to publish
-    immediately."""
-    base = datetime.datetime.now(datetime.timezone.utc).replace(
-        hour=1, minute=30, second=0, microsecond=0)  # 07:00 IST = 01:30 UTC
-    target = base + datetime.timedelta(hours=3 * index)
-    if target <= datetime.datetime.now(datetime.timezone.utc):
-        target = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)
-    return target.strftime("%Y-%m-%dT%H:%M:%SZ")
+    """Release at USA peak hours: 08:00, 12:00, 16:00 US Eastern
+    (morning + lunch + pre-evening-peak windows; studies of 100k+
+    videos put 7 AM-12 PM ET and 2-4 PM ET as the strongest publish
+    windows for a US audience). Next occurrence of the slot strictly
+    after now + 30 min, so a late GitHub run still lands on a peak
+    slot instead of bunching. DST handled by zoneinfo.
+    Returns an RFC3339 UTC timestamp."""
+    from zoneinfo import ZoneInfo
+    et = ZoneInfo("America/New_York")
+    slot_hour = (8, 12, 16)[index % 3]
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    now_et = now_utc.astimezone(et)
+    for add_days in (0, 1):
+        day = (now_et + datetime.timedelta(days=add_days)).date()
+        target_et = datetime.datetime(
+            day.year, day.month, day.day, slot_hour, 0, tzinfo=et)
+        target_utc = target_et.astimezone(datetime.timezone.utc)
+        if target_utc > now_utc + datetime.timedelta(minutes=30):
+            print("Publish slot: %s ET = %s UTC"
+                  % (target_et.strftime("%Y-%m-%d %H:%M %Z"),
+                     target_utc.strftime("%Y-%m-%d %H:%M")))
+            return target_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return (now_utc + datetime.timedelta(minutes=5)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ")
 
 
 def main():
@@ -91,24 +108,54 @@ def main():
     srt_path = os.path.join(work_dir, "captions.srt")
     write_srt(scenes, timings, srt_path)
 
-    img_dir = os.path.join(work_dir, "images")
-    scene_images = fetch_scene_images(
-        scenes, img_dir, pexels_key=os.environ.get("PEXELS_API_KEY"))
+    media_dir = os.path.join(work_dir, "media")
+    scene_media = fetch_scene_media(
+        scenes, media_dir, pexels_key=os.environ.get("PEXELS_API_KEY"))
 
     video_path = os.path.join(work_dir, "video.mp4")
-    assemble(scene_images, timings, scenes, work_dir, video_path,
+    assemble(scene_media, timings, scenes, work_dir, video_path,
              srt_path=srt_path)
 
+    # Thumbnail: dedicated FLUX background (dramatic, made for the
+    # click) with bold text over it. Falls back to the first scene
+    # photo, then to a frame from the first clip.
+    from images import fetch_cloudflare
+    thumb_src = os.path.join(work_dir, "thumb_bg.jpg")
+    thumb_prompt = (
+        "dramatic cinematic scene for a YouTube thumbnail about: %s. "
+        "One huge striking subject filling the frame, shocked scale, "
+        "vivid saturated colors, strong contrast, empty dark space at "
+        "the bottom third" % script["title"])
+    if not fetch_cloudflare(thumb_prompt, thumb_src):
+        thumb_src = None
+        for scene in scene_media:
+            for item in scene:
+                if item["kind"] == "image":
+                    thumb_src = item["path"]
+                    break
+            if thumb_src:
+                break
+    if thumb_src is None:
+        thumb_src = os.path.join(work_dir, "thumb_frame.jpg")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "1", "-i",
+                        scene_media[0][0]["path"], "-vframes", "1",
+                        thumb_src], check=True)
     thumb_path = os.path.join(work_dir, "thumbnail.jpg")
-    make_thumbnail(scene_images[0][0], script["thumbnail_text"], thumb_path)
+    make_thumbnail(thumb_src, script["thumbnail_text"], thumb_path)
 
     description = script["description"] + (
         "\n\nWhat would YOU want us to explore next? Tell us in the comments!"
+        "\n\nVisuals: AI-generated (FLUX) | Stock: Pexels "
+        "(https://www.pexels.com) | Photos: Openverse "
+        "(https://openverse.org)"
         "\n\n#WhatIf #Earth #Nature")
+    n_clips = sum(1 for s in scene_media for m in s if m["kind"] == "video")
+    n_photos = sum(1 for s in scene_media for m in s if m["kind"] == "image")
     result = {
         "topic": topic, "title": script["title"],
         "words": script["total_words"],
         "duration_s": sum(t["duration"] for t in timings),
+        "video_clips": n_clips, "photos": n_photos,
         "video": video_path, "thumbnail": thumb_path,
         "captions": srt_path,
     }
