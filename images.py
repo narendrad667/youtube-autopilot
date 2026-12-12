@@ -101,11 +101,14 @@ def fetch_cloudflare(prompt, out_path, timeout=90):
     _CF_CALLS += 1
     url = ("https://api.cloudflare.com/client/v4/accounts/%s/ai/run/"
            "@cf/black-forest-labs/flux-1-schnell" % account_id)
+    # Workers AI flux-1-schnell accepts only prompt + steps (no
+    # width/height — sending them returns HTTP 400). Output is
+    # 1024x1024; we centre-crop to 16:9 below.
     body = json.dumps({
         "prompt": (prompt + ", cinematic photorealistic, dramatic "
                    "lighting, ultra detailed, 16:9, no text, no words, "
-                   "no watermark"),
-        "width": 1024, "height": 576, "steps": 4,
+                   "no watermark")[:2048],
+        "steps": 4,
     }).encode("utf-8")
     req = urllib.request.Request(
         url, data=body, method="POST",
@@ -131,6 +134,12 @@ def fetch_cloudflare(prompt, out_path, timeout=90):
             return False
         from PIL import Image, ImageFilter
         img = Image.open(tmp).convert("RGB")
+        # Centre-crop to 16:9 (source is square), then upscale to HD.
+        w, h = img.size
+        target_h = int(w * 9 / 16)
+        if target_h < h:
+            top = (h - target_h) // 2
+            img = img.crop((0, top, w, top + target_h))
         img = img.resize((1280, 720), Image.LANCZOS)
         img = img.filter(ImageFilter.UnsharpMask(radius=2, percent=60,
                                                   threshold=2))
@@ -138,7 +147,11 @@ def fetch_cloudflare(prompt, out_path, timeout=90):
         os.remove(tmp)
         return True
     except urllib.error.HTTPError as e:
-        print("Cloudflare HTTP %s" % e.code)
+        try:
+            detail = e.read().decode("utf-8", "replace")[:300]
+        except Exception:
+            detail = ""
+        print("Cloudflare HTTP %s: %s" % (e.code, detail))
         if e.code in (401, 403, 429):
             # Bad token or daily neurons exhausted: stop for this run.
             _CF_DEAD = True
