@@ -122,10 +122,12 @@ def main():
     from images import fetch_cloudflare
     thumb_src = os.path.join(work_dir, "thumb_bg.jpg")
     thumb_prompt = (
-        "dramatic cinematic scene for a YouTube thumbnail about: %s. "
-        "One huge striking subject filling the frame, shocked scale, "
-        "vivid saturated colors, strong contrast, empty dark space at "
-        "the bottom third" % script["title"])
+        "viral YouTube thumbnail photograph: a young man with a shocked "
+        "terrified expression, mouth wide open, eyes wide, close-up on "
+        "the left side of the frame pointing with his finger at a huge "
+        "dramatic scene on the right side about: %s. Vivid saturated "
+        "colors, strong rim light on the man, cinematic contrast, "
+        "empty space at the bottom" % script["title"])
     if not fetch_cloudflare(thumb_prompt, thumb_src):
         thumb_src = None
         for scene in scene_media:

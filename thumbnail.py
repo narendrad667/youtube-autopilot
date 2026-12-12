@@ -1,11 +1,13 @@
-"""Thumbnail for the YouTube autopilot — Pillow only.
+"""Thumbnail for the YouTube autopilot — viral style, Pillow only.
 
-1280x720: first scene image darkened with a bottom gradient, thumbnail text
-in huge bold white with black stroke (first word in yellow for pop).
+1280x720. Style from professional viral thumbnails: vivid saturated
+background (FLUX: shocked person close-up + dramatic scene), dark
+vignette, huge bold text on red/yellow banner strips at the bottom,
+red circle + arrow pointing at the scene on the right.
 Font: DejaVuSans-Bold (present on Ubuntu runners and this VM).
 """
 import os
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
 
 W, H = 1280, 720
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
@@ -33,35 +35,77 @@ def _wrap(text, font, draw, max_w):
     return lines
 
 
+def _vignette(img):
+    mask = Image.new("L", (W, H), 0)
+    md = ImageDraw.Draw(mask)
+    md.ellipse([-W * 0.25, -H * 0.35, W * 1.25, H * 1.35], fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(120))
+    black = Image.new("RGB", (W, H), (0, 0, 0))
+    return Image.composite(img, black, mask)
+
+
+def _banner(img, text, y, bg, fg):
+    """One tilted banner strip with huge bold text. Returns strip height."""
+    draw = ImageDraw.Draw(img)
+    font = _font(118)
+    while draw.textlength(text, font=font) > W - 140 and font.size > 56:
+        font = _font(font.size - 6)
+    tw = draw.textlength(text, font=font)
+    th = draw.textbbox((0, 0), text, font=font)[3]
+    strip_h = th + 36
+    strip = Image.new("RGBA", (W, strip_h + 60), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(strip)
+    x0 = (W - tw) / 2 - 34
+    sd.rectangle([x0, 30, x0 + tw + 68, 30 + strip_h], fill=bg + (255,))
+    sd.text(((W - tw) / 2, 30 + 12), text, font=font, fill=fg + (255,))
+    strip = strip.rotate(1.6, resample=Image.BICUBIC, expand=False)
+    img.paste(strip, (0, y - 30), strip)
+    return strip_h
+
+
+def _red_circle_arrow(img):
+    """Red circle around the right-side scene + arrow pointing to it."""
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    red = (235, 20, 20, 255)
+    d.ellipse([905, 95, 1215, 385], outline=red, width=13)
+    # Arrow from centre sweeping to the circle.
+    d.line([(660, 430), (845, 345)], fill=red, width=20)
+    d.polygon([(845, 315), (895, 375), (800, 385)], fill=red)
+    img.paste(layer, (0, 0), layer)
+
+
 def make_thumbnail(bg_image, text, out_path):
     img = Image.open(bg_image).convert("RGB")
     img = img.resize((W, H))
-    # Keep the FLUX background vivid — only a bottom gradient for text
-    # contrast, no overall darkening (viral thumbnails pop, not dim).
-    img = ImageEnhance.Color(img).enhance(1.25)
-    img = ImageEnhance.Contrast(img).enhance(1.1)
-    overlay = Image.new("L", (W, H), 0)
-    od = ImageDraw.Draw(overlay)
-    for y in range(H - 420, H):
-        od.line([(0, y), (W, y)], fill=int(215 * (y - (H - 420)) / 420))
-    black = Image.new("RGB", (W, H), (0, 0, 0))
-    img = Image.composite(black, img, overlay)
+    # Viral pop: strong saturation/contrast/sharpness, dark vignette.
+    img = ImageEnhance.Color(img).enhance(1.45)
+    img = ImageEnhance.Contrast(img).enhance(1.18)
+    img = ImageEnhance.Sharpness(img).enhance(1.3)
+    img = _vignette(img)
+    _red_circle_arrow(img)
     draw = ImageDraw.Draw(img)
-    font = _font(150)
-    lines = _wrap(text.upper(), font, draw, W - 120)
-    while len(lines) > 2 and font.size > 80:
-        font = _font(font.size - 10)
-        lines = _wrap(text.upper(), font, draw, W - 120)
-    total_h = sum(draw.textbbox((0, 0), l, font=font)[3] for l in lines) + 20 * (len(lines) - 1)
-    y = H - total_h - 60
-    for li, line in enumerate(lines):
-        w = draw.textlength(line, font=font)
-        x = (W - w) / 2
-        fill = (255, 210, 0) if li == 0 else (255, 255, 255)
-        draw.text((x, y), line, font=font, fill=fill,
-                  stroke_width=6, stroke_fill=(0, 0, 0))
-        y += draw.textbbox((0, 0), line, font=font)[3] + 20
-    img.save(out_path, "JPEG", quality=90)
+    font = _font(118)
+    lines = _wrap(text.upper(), font, draw, W - 140)
+    while len(lines) > 2 and font.size > 64:
+        font = _font(font.size - 8)
+        lines = _wrap(text.upper(), font, draw, W - 140)
+    lines = lines[:2]
+    # Bottom banners: line 1 red/white, line 2 yellow/black.
+    styles = [((220, 15, 15), (255, 255, 255)),
+              ((255, 205, 0), (10, 10, 10))]
+    heights = []
+    probe = ImageDraw.Draw(img)
+    for line in lines:
+        f = _font(118)
+        while probe.textlength(line, font=f) > W - 140 and f.size > 56:
+            f = _font(f.size - 6)
+        heights.append(probe.textbbox((0, 0), line, font=f)[3] + 36)
+    y = H - sum(heights) - 26 - 12 * (len(lines) - 1)
+    for i, line in enumerate(lines):
+        bg, fg = styles[i % 2]
+        y += _banner(img, line, y, bg, fg) + 12
+    img.save(out_path, "JPEG", quality=92)
     print("Wrote thumbnail %s" % out_path)
     return out_path
 
