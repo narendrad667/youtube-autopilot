@@ -116,19 +116,23 @@ def main():
     assemble(scene_media, timings, scenes, work_dir, video_path,
              srt_path=srt_path)
 
-    # Thumbnail: dedicated FLUX background (dramatic, made for the
-    # click) with bold text over it. Falls back to the first scene
-    # photo, then to a frame from the first clip.
+    # Thumbnail: TWO FLUX images composited in code so the layout is
+    # guaranteed — topic subject huge/clear on the left, shocked face
+    # on the right. Falls back to first scene photo / video frame.
     from images import fetch_cloudflare
     thumb_src = os.path.join(work_dir, "thumb_bg.jpg")
-    thumb_prompt = (
-        "viral YouTube thumbnail photograph: a young man with a shocked "
-        "terrified expression, mouth wide open, eyes wide, close-up on "
-        "the left side of the frame pointing with his finger at a huge "
-        "dramatic scene on the right side about: %s. Vivid saturated "
-        "colors, strong rim light on the man, cinematic contrast, "
-        "empty space at the bottom" % script["title"])
-    if not fetch_cloudflare(thumb_prompt, thumb_src):
+    scene_prompt = (
+        "huge clearly visible main subject of this topic filling the "
+        "whole frame, dramatic and unmistakable: %s. Vivid saturated "
+        "colors, cinematic contrast, no people" % script["title"])
+    person_src = os.path.join(work_dir, "thumb_person.jpg")
+    person_prompt = (
+        "young man with shocked terrified expression, mouth wide open, "
+        "eyes wide, hands on his head, face close-up portrait filling "
+        "the frame, dark background, strong rim light, vivid colors")
+    have_scene = fetch_cloudflare(scene_prompt, thumb_src)
+    have_person = fetch_cloudflare(person_prompt, person_src)
+    if not have_scene:
         thumb_src = None
         for scene in scene_media:
             for item in scene:
@@ -143,7 +147,8 @@ def main():
                         scene_media[0][0]["path"], "-vframes", "1",
                         thumb_src], check=True)
     thumb_path = os.path.join(work_dir, "thumbnail.jpg")
-    make_thumbnail(thumb_src, script["thumbnail_text"], thumb_path)
+    make_thumbnail(thumb_src, script["thumbnail_text"], thumb_path,
+                   person_image=person_src if have_person else None)
 
     description = script["description"] + (
         "\n\nWhat would YOU want us to explore next? Tell us in the comments!"

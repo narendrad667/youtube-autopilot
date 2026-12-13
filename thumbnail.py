@@ -1,10 +1,11 @@
 """Thumbnail for the YouTube autopilot — viral style, Pillow only.
 
-1280x720. Style from professional viral thumbnails: vivid saturated
-background (FLUX: shocked person close-up + dramatic scene), dark
-vignette, huge bold text on red/yellow banner strips at the bottom,
-red circle + arrow pointing at the scene on the right.
-Font: DejaVuSans-Bold (present on Ubuntu runners and this VM).
+1280x720. Two FLUX images composited so the composition is guaranteed:
+the topic's main subject huge and clearly visible on the left, a
+shocked man's face close-up on the right, diagonal white divider,
+vivid saturation, dark vignette, huge bold text on red/yellow banner
+strips at the bottom. No red circle/arrow (fixed position can land
+anywhere). Font: DejaVuSans-Bold (Ubuntu runners and this VM).
 """
 import os
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
@@ -35,6 +36,13 @@ def _wrap(text, font, draw, max_w):
     return lines
 
 
+def _vivid(img):
+    img = ImageEnhance.Color(img).enhance(1.45)
+    img = ImageEnhance.Contrast(img).enhance(1.18)
+    img = ImageEnhance.Sharpness(img).enhance(1.3)
+    return img
+
+
 def _vignette(img):
     mask = Image.new("L", (W, H), 0)
     md = ImageDraw.Draw(mask)
@@ -63,28 +71,27 @@ def _banner(img, text, y, bg, fg):
     return strip_h
 
 
-def _red_circle_arrow(img):
-    """Red circle around the right-side scene + arrow pointing to it."""
-    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    red = (235, 20, 20, 255)
-    d.ellipse([905, 95, 1215, 385], outline=red, width=13)
-    # Arrow from centre sweeping to the circle.
-    d.line([(660, 430), (845, 345)], fill=red, width=20)
-    d.polygon([(845, 315), (895, 375), (800, 385)], fill=red)
-    img.paste(layer, (0, 0), layer)
+def _composite(scene_path, person_path):
+    """Topic subject left (big, clear), shocked face right, diagonal split."""
+    scene = Image.open(scene_path).convert("RGB").resize((W, H))
+    person = Image.open(person_path).convert("RGB").resize((W, H))
+    # Person occupies the right ~45%, split runs diagonally.
+    mask = Image.new("L", (W, H), 0)
+    md = ImageDraw.Draw(mask)
+    md.polygon([(760, 0), (W, 0), (W, H), (640, H)], fill=255)
+    img = Image.composite(person, scene, mask)
+    d = ImageDraw.Draw(img)
+    d.line([(760, 0), (640, H)], fill=(255, 255, 255), width=10)
+    return img
 
 
-def make_thumbnail(bg_image, text, out_path):
-    img = Image.open(bg_image).convert("RGB")
-    img = img.resize((W, H))
-    # Viral pop: strong saturation/contrast/sharpness, dark vignette.
-    img = ImageEnhance.Color(img).enhance(1.45)
-    img = ImageEnhance.Contrast(img).enhance(1.18)
-    img = ImageEnhance.Sharpness(img).enhance(1.3)
+def make_thumbnail(bg_image, text, out_path, person_image=None):
+    if person_image and os.path.exists(person_image):
+        img = _composite(bg_image, person_image)
+    else:
+        img = Image.open(bg_image).convert("RGB").resize((W, H))
+    img = _vivid(img)
     img = _vignette(img)
-    # No fixed red circle/arrow: FLUX composition varies (person may be
-    # left or right), so a fixed circle can land on the face.
     draw = ImageDraw.Draw(img)
     font = _font(118)
     lines = _wrap(text.upper(), font, draw, W - 140)
@@ -92,7 +99,6 @@ def make_thumbnail(bg_image, text, out_path):
         font = _font(font.size - 8)
         lines = _wrap(text.upper(), font, draw, W - 140)
     lines = lines[:2]
-    # Bottom banners: line 1 red/white, line 2 yellow/black.
     styles = [((220, 15, 15), (255, 255, 255)),
               ((255, 205, 0), (10, 10, 10))]
     heights = []
@@ -113,4 +119,5 @@ def make_thumbnail(bg_image, text, out_path):
 
 if __name__ == "__main__":
     import sys
-    make_thumbnail(sys.argv[1], sys.argv[2], sys.argv[3])
+    person = sys.argv[4] if len(sys.argv) > 4 else None
+    make_thumbnail(sys.argv[1], sys.argv[2], sys.argv[3], person)
