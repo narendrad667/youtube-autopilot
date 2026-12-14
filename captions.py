@@ -84,6 +84,58 @@ def write_srt(scenes, timings, out_path):
     return out_path
 
 
+def _fmt_ass(t):
+    cs = int(round(t * 100))
+    h, cs = divmod(cs, 360000)
+    m, cs = divmod(cs, 6000)
+    s, cs = divmod(cs, 100)
+    return "%d:%02d:%02d.%02d" % (h, m, s, cs)
+
+
+def write_ass(scenes, timings, out_path):
+    """Karaoke .ass captions: words highlight yellow as narrated.
+
+    Word timing estimated from word length within each cue (steady
+    TTS pace). libass renders this via FFmpeg's subtitles filter —
+    a big retention upgrade over static captions, zero quota."""
+    cues, t = [], 0.0
+    for scene, timing in zip(scenes, timings):
+        cues += _cues_for_scene(scene["narration"], t, timing["duration"])
+        t += timing["duration"]
+    header = (
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\n"
+        "PlayResY: 720\nWrapStyle: 0\n\n[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, "
+        "SecondaryColour, OutlineColour, BackColour, Bold, Italic, "
+        "Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, "
+        "MarginV, Encoding\n"
+        "Style: Default,DejaVu Sans,46,&H0000D1FF,&H00FFFFFF,"
+        "&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,3,1,2,60,60,"
+        "42,1\n\n[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, "
+        "MarginV, Effect, Text\n")
+    lines = [header]
+    for s, e, text in cues:
+        words = text.replace("\n", " \\N ").split(" ")
+        plain = [w for w in words if w != "\\N"]
+        total_chars = sum(len(w) + 1 for w in plain) or 1
+        dur_cs = max(1, int(round((e - s) * 100)))
+        parts = []
+        for w in words:
+            if w == "\\N":
+                parts.append("\\N")
+                continue
+            k = max(8, int(round(dur_cs * (len(w) + 1) / total_chars)))
+            parts.append("{\\k%d}%s" % (k, w))
+        lines.append("Dialogue: 0,%s,%s,Default,,0,0,0,,%s\n"
+                     % (_fmt_ass(s), _fmt_ass(e), " ".join(parts)))
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.writelines(lines)
+    print("Wrote %s (%d karaoke cues)" % (out_path, len(cues)))
+    return out_path
+
+
 if __name__ == "__main__":
     import json
     import sys

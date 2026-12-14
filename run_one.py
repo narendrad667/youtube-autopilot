@@ -27,7 +27,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from assemble import assemble
-from captions import write_srt
+from captions import write_ass, write_srt
+from history import is_near_duplicate, load_history
 from media import fetch_scene_media
 from script_gen import generate_script, generate_fresh_topic
 from thumbnail import make_thumbnail
@@ -78,23 +79,24 @@ def main():
             print("Job %d — trending topic: %s" % (index, topic))
         except Exception as e:
             print("topics_today.json unusable (%s), using pool." % e)
+    recorded = load_history()
     if not topic:
-        topic, cycle = pick_topic(index)
+        topic, cycle = pick_topic(index, used=recorded)
         if cycle >= 1:
-            # The 102-topic pool has cycled: ask Gemini for a fresh topic
-            # not in the pool. If that fails, reuse the pool topic (a repeat
-            # beats a missing video).
+            # Pool exhausted vs history: Gemini fresh topic, checked
+            # against full history — never a repeat.
             with open(TOPICS_FILE) as f:
                 pool = json.load(f)
-            fresh = generate_fresh_topic(gemini_key, pool)
-            if fresh:
+            fresh = generate_fresh_topic(gemini_key, pool + recorded)
+            if fresh and not is_near_duplicate(fresh, pool + recorded):
                 print("Pool cycled — fresh topic from Gemini: %s" % fresh)
                 topic = fresh
             else:
                 print("Fresh-topic call failed — reusing pool topic: %s" % topic)
         print("Job %d — pool topic: %s" % (index, topic))
 
-    script = generate_script(gemini_key, used_topics=[], topic=topic)
+    script = generate_script(gemini_key, used_topics=recorded[-120:],
+                             topic=topic)
     if not script:
         sys.exit("Script generation failed.")
     with open(os.path.join(work_dir, "script.json"), "w") as f:
@@ -104,17 +106,20 @@ def main():
     audio_dir = os.path.join(work_dir, "audio")
     timings = narrate_scenes(scenes, audio_dir)
 
-    # Burned-in captions from the script itself (exact words, no API quota).
+    # Burned-in karaoke captions from the script itself (exact words).
     srt_path = os.path.join(work_dir, "captions.srt")
     write_srt(scenes, timings, srt_path)
+    ass_path = os.path.join(work_dir, "captions.ass")
+    write_ass(scenes, timings, ass_path)
 
     media_dir = os.path.join(work_dir, "media")
     scene_media = fetch_scene_media(
-        scenes, media_dir, pexels_key=os.environ.get("PEXELS_API_KEY"))
+        scenes, media_dir, pexels_key=os.environ.get("PEXELS_API_KEY"),
+        durations=[t["duration"] for t in timings])
 
     video_path = os.path.join(work_dir, "video.mp4")
     assemble(scene_media, timings, scenes, work_dir, video_path,
-             srt_path=srt_path)
+             srt_path=ass_path)
 
     # Thumbnail: TWO FLUX images composited in code so the layout is
     # guaranteed — topic subject huge/clear on the left, shocked face
@@ -152,9 +157,10 @@ def main():
 
     description = script["description"] + (
         "\n\nWhat would YOU want us to explore next? Tell us in the comments!"
-        "\n\nVisuals: AI-generated (FLUX) | Stock: Pexels "
-        "(https://www.pexels.com) | Photos: Openverse "
-        "(https://openverse.org)"
+        "\n\nVisuals: AI-generated (FLUX) + code animation | Stock: "
+        "Pexels (https://www.pexels.com) | Photos: Openverse "
+        "(https://openverse.org), NASA (https://images.nasa.gov), "
+        "Wikimedia Commons"
         "\n\n#WhatIf #Earth #Nature")
     n_clips = sum(1 for s in scene_media for m in s if m["kind"] == "video")
     n_photos = sum(1 for s in scene_media for m in s if m["kind"] == "image")

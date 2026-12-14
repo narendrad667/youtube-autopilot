@@ -205,7 +205,8 @@ def assemble(scene_media, timings, scenes, work_dir, out_path,
         if kind == "video":
             filters.append(
                 "[%d:v]scale=%d:%d:force_original_aspect_ratio=increase,"
-                "crop=%d:%d,fps=%d,format=yuv420p,settb=AVTB[v%d]"
+                "crop=%d:%d,fps=%d,eq=saturation=1.10:contrast=1.05,"
+                "vignette=PI/5,format=yuv420p,settb=AVTB[v%d]"
                 % (j, W, H, W, H, FPS, j))
             continue
         move = j % 6
@@ -231,29 +232,38 @@ def assemble(scene_media, timings, scenes, work_dir, out_path,
             "crop=1920:1080,"
             "zoompan=z='%s':x='%s':y='%s':d=%d:"
             "s=%dx%d:fps=%d,"
-            "eq=saturation=1.12:contrast=1.06,"
+            "eq=saturation=1.14:contrast=1.07,"
+            "vignette=PI/5,noise=alls=5:allf=t,"
             "format=yuv420p,settb=AVTB[v%d]"
             % (j, zoom, x, y, frames, W, H, FPS, j))
-    # xfade chain
+    # xfade chain — varied transitions so cuts never feel repetitive
+    transitions = ["fade", "wipeleft", "dissolve", "slideleft",
+                   "circleopen", "wiperight", "fade", "slideright"]
     cur = "v0"
     acc_dur = base[0]
     for k in range(1, n_seg):
         offset = acc_dur
         acc_dur += base[k]
         out_lbl = "xf%d" % k if k < n_seg - 1 else "vout"
-        filters.append("[%s][v%d]xfade=transition=fade:duration=%.2f:offset=%.3f[%s]"
-                       % (cur, k, XFADE, offset, out_lbl))
+        trans = transitions[k % len(transitions)]
+        filters.append(
+            "[%s][v%d]xfade=transition=%s:duration=%.2f:offset=%.3f[%s]"
+            % (cur, k, trans, XFADE, offset, out_lbl))
         cur = out_lbl
     # burned-in captions from the script's own .srt (exact words, no quota)
     vlabel = "vout"
     if srt_path and os.path.exists(srt_path):
         esc = (os.path.abspath(srt_path).replace("\\", "\\\\")
                .replace(":", "\\:").replace("'", "\\'"))
-        filters.append(
-            "[vout]subtitles='%s':force_style='FontName=DejaVu Sans,"
-            "FontSize=22,PrimaryColour=&HFFFFFF,OutlineColour=&H80000000,"
-            "BorderStyle=1,Outline=2,Shadow=0,Alignment=2,MarginV=36'[vsub]"
-            % esc)
+        if srt_path.endswith(".ass"):
+            # Karaoke ASS carries its own style (captions.write_ass)
+            filters.append("[vout]subtitles='%s'[vsub]" % esc)
+        else:
+            filters.append(
+                "[vout]subtitles='%s':force_style='FontName=DejaVu Sans,"
+                "FontSize=22,PrimaryColour=&HFFFFFF,"
+                "OutlineColour=&H80000000,BorderStyle=1,Outline=2,"
+                "Shadow=0,Alignment=2,MarginV=36'[vsub]" % esc)
         vlabel = "vsub"
     # audio: resample + concat narration (no apad: apad would pad forever
     # and stall the concat filter)

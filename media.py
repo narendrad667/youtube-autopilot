@@ -11,10 +11,16 @@ import shutil
 
 from images import fetch_image, fetch_openverse, GENERIC_QUERIES
 from videos import fetch_scene_clips
+from visuals import make_visual_segment
 
 
-def fetch_scene_media(scenes, out_dir, pexels_key=None):
-    """Fetch one visual per slot (4 per scene = one every ~5s)."""
+def fetch_scene_media(scenes, out_dir, pexels_key=None, durations=None):
+    """Fetch one visual per slot (4 per scene = one every ~5s).
+
+    Scenes with a script "visual" (stat/comparison/timeline/chart/
+    fact) get a code-animated diagram segment in slot 1 — rendered
+    free by Pillow/Matplotlib, no FLUX quota. Any visual failure
+    falls back to the normal image path for that slot."""
     os.makedirs(out_dir, exist_ok=True)
     all_media = []
     last_good = None  # (path, kind)
@@ -22,6 +28,18 @@ def fetch_scene_media(scenes, out_dir, pexels_key=None):
         clip_paths = fetch_scene_clips(scene, out_dir, i, pexels_key)
         scene_media = []
         for j, prompt in enumerate(scene["image_prompts"]):
+            if j == 1 and scene.get("visual"):
+                seg_dur = (durations[i] / 4.0) if durations else 5.0
+                seg_path = os.path.join(
+                    out_dir, "scene_%02d_visual.mp4" % i)
+                if make_visual_segment(scene["visual"], seg_dur,
+                                       seg_path):
+                    item = {"kind": "video", "path": seg_path}
+                    last_good = (seg_path, "video")
+                    print("Scene %02d slot %d: code visual (%s)"
+                          % (i, j, scene["visual"].get("type")))
+                    scene_media.append(item)
+                    continue
             clip = clip_paths[j] if j < len(clip_paths) else None
             if clip:
                 item = {"kind": "video", "path": clip}

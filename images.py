@@ -263,6 +263,74 @@ def fetch_pexels(query, out_path, api_key, timeout=60):
         return False
 
 
+def _download_image(url, out_path, timeout=60):
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            blob = resp.read()
+            ctype = resp.headers.get("Content-Type", "")
+        if not ctype.startswith("image/") or len(blob) <= 5000:
+            return False
+        tmp = out_path + ".dl"
+        with open(tmp, "wb") as f:
+            f.write(blob)
+        if not _valid_image(tmp):
+            os.remove(tmp)
+            return False
+        os.replace(tmp, out_path)
+        return True
+    except Exception:
+        return False
+
+
+def fetch_nasa(query, out_path, timeout=60):
+    """NASA Image Library (images-api.nasa.gov) — public domain,
+    no key, no published rate limit. Superb for Earth/space scenes."""
+    url = ("https://images-api.nasa.gov/search?q="
+           + urllib.parse.quote(query)
+           + "&media_type=image&page_size=8")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        items = data.get("collection", {}).get("items") or []
+        for item in items:
+            for link in item.get("links") or []:
+                href = link.get("href") or ""
+                if href and _download_image(href, out_path, timeout):
+                    if _is_landscape(out_path):
+                        return True
+        return _valid_image(out_path)
+    except Exception as e:
+        print("NASA failed: %s" % e)
+        return False
+
+
+def fetch_wikimedia(query, out_path, timeout=60):
+    """Wikimedia Commons — real photos/diagrams, free API, no key.
+    Prefers landscape results; licence per file (mostly CC/PD)."""
+    url = ("https://commons.wikimedia.org/w/api.php?action=query"
+           "&generator=search&gsrsearch="
+           + urllib.parse.quote(query + " filetype:bitmap")
+           + "&gsrnamespace=6&prop=imageinfo&iiprop=url"
+           "&iiurlwidth=1280&format=json&gsrlimit=8")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        pages = (data.get("query", {}).get("pages") or {}).values()
+        for page in pages:
+            info = (page.get("imageinfo") or [{}])[0]
+            thumb = info.get("thumburl") or info.get("url")
+            if thumb and _download_image(thumb, out_path, timeout):
+                if _is_landscape(out_path):
+                    return True
+        return _valid_image(out_path)
+    except Exception as e:
+        print("Wikimedia failed: %s" % e)
+        return False
+
+
 def _query_variants(prompt):
     """Short keyword queries for a photo search, from an AI image prompt."""
     words = [w.strip(".,;:!?()\"'") for w in prompt.split()]
@@ -289,6 +357,11 @@ def fetch_image(prompt, out_path, pexels_key=None):
         if fetch_openverse(query, out_path):
             return True, "openverse"
         time.sleep(OPENVERSE_PACE_S)
+    for query in _query_variants(prompt):
+        if fetch_nasa(query, out_path):
+            return True, "nasa"
+        if fetch_wikimedia(query, out_path):
+            return True, "wikimedia"
     if fetch_pollinations(prompt, out_path):
         return True, "pollinations"
     return False, "none"

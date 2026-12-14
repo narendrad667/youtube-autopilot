@@ -50,6 +50,13 @@ SCENES: exactly 13 scenes. For each scene give:
 - "narration": 45-55 words of spoken script.
 - "image_prompts": exactly 4 prompts for cinematic photorealistic 16:9 images that illustrate the narration, one for roughly every 5 seconds of the scene, each showing a different moment or angle of the scene. No text, no words, no letters, no cartoon, no stick figures — realistic cinematic photography style.
 - "sfx": one short sound-effect cue (e.g. "deep rumble", "rain falling", "heartbeat", "wind gust", "silence").
+- "visual": ONLY for scenes 3, 6, 9 and 12 — one code-animated diagram that explains this scene's numbers. Choose the type that fits:
+  * {{"type": "stat", "title": "short title", "label": "what the number means", "value": 4.5, "unit": "°C"}}
+  * {{"type": "comparison", "title": "short title", "unit": " m", "items": [{{"label": "Place", "value": 2.1}}, {{"label": "Place", "value": 1.4}}, {{"label": "Place", "value": 0.8}}]}}
+  * {{"type": "timeline", "title": "short title", "events": [{{"label": "Day 1", "text": "short effect"}}, {{"label": "Week 2", "text": "short effect"}}, {{"label": "Year 1", "text": "short effect"}}]}}
+  * {{"type": "chart", "title": "short title", "unit": "unit name", "points": [10, 14, 19, 27, 38], "labels": ["2026", "2030", "2040", "2050", "2060"]}}
+  * {{"type": "fact", "text": "one shocking sentence with a number"}}
+  Numbers must be plausible and approximate, matching the narration — never invent precise fake statistics. Other scenes: "visual": null.
 
 ALSO GIVE:
 - "title": a curiosity-driven YouTube title under 70 characters.
@@ -58,7 +65,7 @@ ALSO GIVE:
 - "thumbnail_text": 3-5 bold words for the thumbnail.
 
 Return ONLY a JSON object, no markdown fences, no extra text. Keys in this order:
-{{"topic": "...", "title": "...", "description": "...", "tags": [...], "thumbnail_text": "...", "total_words": 0, "scenes": [{{"narration": "...", "image_prompts": ["...", "...", "...", "..."], "sfx": "..."}}]}}
+{{"topic": "...", "title": "...", "description": "...", "tags": [...], "thumbnail_text": "...", "total_words": 0, "scenes": [{{"narration": "...", "image_prompts": ["...", "...", "...", "..."], "sfx": "...", "visual": null}}]}}
 
 TOPIC RULE: the topic must be a fresh "What If" question about Earth or nature. Do NOT reuse any of these already-used topics: {used_topics}
 """
