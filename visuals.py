@@ -139,11 +139,12 @@ def _frame_stat(base, visual, t):
             lw = d.textlength(line, font=lf)
             d.text(((W - lw) / 2, y + 290 + i * 56), line, font=lf,
                    fill=DIM)
-    # progress ring-ish bar
-    d.rounded_rectangle([240, H - 90, W - 240, H - 70], radius=10,
+    # progress bar (kept clear of the karaoke captions at the bottom)
+    d.rounded_rectangle([240, H - 160, W - 240, H - 140], radius=10,
                         fill=(40, 55, 90))
-    d.rounded_rectangle([240, H - 90, 240 + (W - 480) * p, H - 70],
-                        radius=10, fill=ACCENT2)
+    if (W - 480) * p > 44:
+        d.rounded_rectangle([240, H - 160, 240 + (W - 480) * p,
+                             H - 140], radius=10, fill=ACCENT2)
     return img
 
 
