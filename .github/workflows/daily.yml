@@ -28,6 +28,10 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # contents: write lets the plan job commit used_topics.json back,
+    # so the no-repeat history survives stateless runners forever.
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,10 +44,25 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Pick today's 3 trending topics
+      - name: Pick today's 3 trending topics (never repeat)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python trends.py
+
+      - name: Save topic history back to repo (no-repeat memory)
+        run: |
+          git config user.name "reality-shift-autopilot"
+          git config user.email "autopilot@users.noreply.github.com"
+          git add used_topics.json
+          if git diff --cached --quiet; then
+            echo "No new topics to record"
+          else
+            git commit -m "Record today's topics (no-repeat history)"
+            git push
+          fi
 
       - name: Share today's topics with the video jobs
         uses: actions/upload-artifact@v4
@@ -76,8 +95,8 @@ jobs:
       - name: FFmpeg check
         run: which ffmpeg || sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
-      - name: Install espeak-ng (Kokoro voice needs it)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng
+      - name: Install espeak-ng + fonts (Kokoro voice, captions, visuals)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng fonts-dejavu-core
 
       - name: Install dependencies
         run: |
@@ -116,6 +135,7 @@ jobs:
           path: |
             work_${{ matrix.index }}/thumbnail.jpg
             work_${{ matrix.index }}/captions.srt
+            work_${{ matrix.index }}/captions.ass
             work_${{ matrix.index }}/result.json
           retention-days: 7
 
