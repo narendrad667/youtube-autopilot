@@ -7,7 +7,7 @@ key, no YouTube quota — every endpoint verified live 2026-12-14):
   RealLifeLore, Veritasium, SciShow, AsapSCIENCE.
 - Google News RSS science searches + ScienceDaily Earth + Phys.org
   Earth + NASA breaking news.
-Gemini picks 3 topics tied to today's strongest signals, ranked by
+Gemini picks 1 topic tied to today's strongest signals, ranked by
 viral potential for a US audience. NO-REPEAT: every pick is checked
 against the full history (102-topic pool + used_topics.json committed
 in the repo + channel titles when readable) with near-duplicate
@@ -116,7 +116,7 @@ def gather_signals():
     return signals
 
 
-def pick_trending_topics(api_key, signals, used, count=3):
+def pick_trending_topics(api_key, signals, used, count=1):
     """Ask Gemini for `count` fresh trending What If topics.
 
     Every candidate is near-duplicate-checked against full history;
@@ -150,7 +150,7 @@ def pick_trending_topics(api_key, signals, used, count=3):
             "2. Never copy a competitor's title.\n"
             "3. NEVER repeat or reword any already-used topic. "
             "Already used: %s\n"
-            "4. The 3 topics must be about completely different "
+            4. Topics must be about completely different "
             "subjects from each other.\n"
             "5. Every topic starts with 'What If' and ends with '?'.\n"
             % (need, "; ".join(used_prompt))
@@ -195,16 +195,16 @@ def main():
     recorded = load_history()          # published/recorded topics
     history = pool + [t for t in recorded if t not in pool]
     signals = gather_signals()
-    topics = pick_trending_topics(api_key, signals, history, count=3)
+    topics = pick_trending_topics(api_key, signals, history, count=1)
     print("Gemini trending topics: %d" % len(topics))
     # Fill missing slots from the pool, skipping anything published.
     i = 0
-    while len(topics) < 3 and i < 12:
+    while len(topics) < 1 and i < 12:
         t, cycle = pick_topic(i, used=recorded + topics)
         if cycle == 0 and t not in topics:
             topics.append(t)
         i += 1
-    while len(topics) < 3:
+    while len(topics) < 1:
         # Last resort (pool exhausted): Gemini fresh topic, checked.
         from script_gen import generate_fresh_topic
         fresh = generate_fresh_topic(api_key, history + topics)
@@ -212,8 +212,8 @@ def main():
             topics.append(fresh)
         else:
             break
-    if len(topics) < 3:
-        raise SystemExit("Could not find 3 non-repeat topics today")
+    if len(topics) < 1:
+        raise SystemExit("Could not find 1 non-repeat topic today")
     record_topics(topics)
     with open(TODAY_FILE, "w") as f:
         json.dump(topics, f, indent=2)
