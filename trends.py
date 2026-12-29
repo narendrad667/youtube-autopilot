@@ -150,7 +150,7 @@ def pick_trending_topics(api_key, signals, used, count=1):
             "2. Never copy a competitor's title.\n"
             "3. NEVER repeat or reword any already-used topic. "
             "Already used: %s\n"
-            4. Topics must be about completely different "
+            "4. Topics must be about completely different "
             "subjects from each other.\n"
             "5. Every topic starts with 'What If' and ends with '?'.\n"
             % (need, "; ".join(used_prompt))
