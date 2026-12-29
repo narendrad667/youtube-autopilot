@@ -1,20 +1,20 @@
 name: Daily YouTube Videos
 
-# 3 quality videos/day, each 4-5 min, What If style. All scene images
+# 1 quality video/day, each 4-5 min, What If style. All scene images
 # AI-generated HD via Cloudflare Workers AI FLUX (free tier). Fully
-# free, zero Muse tokens. Publish slots: USA peak hours 08:00/12:00/
-# 16:00 Eastern (see publish_at_for in run_one.py).
+# free, zero Muse tokens. Publish slot: 16:00 Eastern
+# (see publish_at_for in run_one.py).
 # Runs on GitHub's free servers. Repo must stay PUBLIC (code only, no
 # secrets) so Actions minutes are unlimited.
 on:
   schedule:
     # 01:00 UTC = 06:30 IST. GitHub usually starts hours late; even so
-    # the build finishes before the first 08:00 Eastern publish slot.
+    # the build finishes well before the 16:00 Eastern publish slot.
     - cron: "0 1 * * *"
   workflow_dispatch:
     inputs:
       index:
-        description: "Video index 0-2 (manual single-video test)"
+        description: "Video index 0 (manual single-video test)"
         required: false
         default: "0"
       dry_run:
@@ -23,7 +23,7 @@ on:
         default: "0"
 
 jobs:
-  # Pick today's 3 topics from trending news + competitor channels first.
+  # Pick today's 1 topic from trending news + competitor channels first.
   # If this job fails, the video jobs still run (pool fallback).
   plan:
     runs-on: ubuntu-latest
@@ -44,7 +44,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Pick today's 3 trending topics (never repeat)
+      - name: Pick today's 1 trending topic (never repeat)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
@@ -82,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        index: [0, 1, 2]
+        index: [0]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -110,7 +110,7 @@ jobs:
           name: topics-today
 
       - name: Build and upload video ${{ matrix.index }}
-        # Manual dispatch runs only the selected index; schedule runs all 3.
+        # Manual dispatch runs only the selected index; schedule runs the 1 daily video.
         if: ${{ github.event_name != 'workflow_dispatch' || matrix.index == fromJSON(github.event.inputs.index) }}
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -123,7 +123,7 @@ jobs:
           DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: python run_one.py "${{ matrix.index }}"
 
-      # Small files only on daily runs: the video itself (~85 MB x 3/day)
+      # Small files only on daily runs: the video itself (~85 MB/day)
       # would blow past GitHub's 500 MB free artifact storage in a day.
       # The video lives on YouTube anyway; the mp4 artifact is kept only
       # for manual test runs (debugging).
