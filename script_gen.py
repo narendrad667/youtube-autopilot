@@ -41,6 +41,7 @@ TOPIC: {topic}
 LENGTH: at least 650 words of narration total (about 4.5 minutes spoken). Every scene below must be 50-60 words — never write a shorter scene, or the video will be too short.
 
 RETENTION STRUCTURE (mandatory):
+- Scene 1 FIRST SENTENCE = 5-SECOND HOOK: one short shocking line (max 15 words) spoken in the first 5 seconds — a terrifying/curious fact, no intro, no "welcome", no channel name. Example style: "Right now, something inside Neptune is breaking the laws of physics."
 - Scene 1 is a SUPER HOOK: open with a shocking question or fact in the first 10 seconds that makes the viewer unable to click away.
 - Scenes 4, 7, 10 and 13 must each OPEN with a mini-hook line — a surprising question or a jaw-dropping fact — so there is a hook roughly every 60 seconds.
 - Do NOT write labels such as "HOOK:" in the script — write the hook lines themselves as normal sentences.
@@ -59,10 +60,10 @@ SCENES: exactly 13 scenes. For each scene give:
   Numbers must be plausible and approximate, matching the narration — never invent precise fake statistics. Other scenes: "visual": null.
 
 ALSO GIVE:
-- "title": a curiosity-driven YouTube title under 70 characters.
-- "description": 2-3 sentences summarising the video, ending with a question inviting comments.
+- "title": KURZGESAGT-STYLE short curiosity title, 4-8 words, under 55 characters. Emotional hook, mystery, no clickbait caps, NO "What If" prefix, no listicle numbers. Verified examples of the style: "Something Is Very Wrong Inside Neptune", "Dying Is Complicated", "The Most Terrifying Virus on Earth", "Why Humanity Will Never Leave the Solar System", "There Are Thousands of Alien Empires". Write in that voice for this topic.
+- "description": 2-3 sentences summarising the video, ending with a question inviting comments. NEVER mention tools, workflow, image/video sources, or how the video was made.
 - "tags": 8-12 short search tags.
-- "thumbnail_text": 3-5 bold words for the thumbnail.
+- "thumbnail_text": 2-3 huge words ONLY (e.g. "EARTH STOPPED"), curiosity, not repeating the full title.
 
 Return ONLY a JSON object, no markdown fences, no extra text. Keys in this order:
 {{"topic": "...", "title": "...", "description": "...", "tags": [...], "thumbnail_text": "...", "total_words": 0, "scenes": [{{"narration": "...", "image_prompts": ["...", "...", "...", "..."], "sfx": "...", "visual": null}}]}}

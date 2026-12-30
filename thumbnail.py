@@ -1,11 +1,11 @@
-"""Thumbnail for the YouTube autopilot — viral style, Pillow only.
+"""Thumbnail — viral science style (Kurzgesagt-inspired, user-locked).
 
-1280x720. Two FLUX images composited so the composition is guaranteed:
-the topic's main subject huge and clearly visible on the left, a
-shocked man's face close-up on the right, diagonal white divider,
-vivid saturation, dark vignette, huge bold text on red/yellow banner
-strips at the bottom. No red circle/arrow (fixed position can land
-anywhere). Font: DejaVuSans-Bold (Ubuntu runners and this VM).
+1280x720. ONE huge dramatic subject filling the frame, high contrast,
+clean composition. Text: 2-3 huge words max (or none), white/yellow
+with thick black outline, top-left. NO banner strips, NO split-screen
+divider, NO red circle/arrow, NO clutter. Shocked face only if it is
+part of the scene image itself, not a pasted cutout.
+Font: DejaVuSans-Bold.
 """
 import os
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
@@ -21,101 +21,55 @@ def _font(size):
         return ImageFont.load_default()
 
 
-def _wrap(text, font, draw, max_w):
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        trial = (cur + " " + w).strip()
-        if draw.textlength(trial, font=font) <= max_w:
-            cur = trial
-        else:
-            if cur:
-                lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
-    return lines
-
-
 def _vivid(img):
-    img = ImageEnhance.Color(img).enhance(1.45)
-    img = ImageEnhance.Contrast(img).enhance(1.18)
-    img = ImageEnhance.Sharpness(img).enhance(1.3)
+    img = ImageEnhance.Color(img).enhance(1.5)
+    img = ImageEnhance.Contrast(img).enhance(1.22)
+    img = ImageEnhance.Sharpness(img).enhance(1.35)
+    img = ImageEnhance.Brightness(img).enhance(1.04)
     return img
 
 
 def _vignette(img):
     mask = Image.new("L", (W, H), 0)
     md = ImageDraw.Draw(mask)
-    md.ellipse([-W * 0.25, -H * 0.35, W * 1.25, H * 1.35], fill=255)
-    mask = mask.filter(ImageFilter.GaussianBlur(120))
+    md.ellipse([-W * 0.3, -H * 0.4, W * 1.3, H * 1.4], fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(110))
     black = Image.new("RGB", (W, H), (0, 0, 0))
     return Image.composite(img, black, mask)
 
 
-def _banner(img, text, y, bg, fg):
-    """One tilted banner strip with huge bold text. Returns strip height."""
-    draw = ImageDraw.Draw(img)
-    font = _font(118)
-    while draw.textlength(text, font=font) > W - 140 and font.size > 56:
-        font = _font(font.size - 6)
-    tw = draw.textlength(text, font=font)
-    th = draw.textbbox((0, 0), text, font=font)[3]
-    strip_h = th + 36
-    strip = Image.new("RGBA", (W, strip_h + 60), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(strip)
-    x0 = (W - tw) / 2 - 34
-    sd.rectangle([x0, 30, x0 + tw + 68, 30 + strip_h], fill=bg + (255,))
-    sd.text(((W - tw) / 2, 30 + 12), text, font=font, fill=fg + (255,))
-    strip = strip.rotate(1.6, resample=Image.BICUBIC, expand=False)
-    img.paste(strip, (0, y - 30), strip)
-    return strip_h
-
-
-def _composite(scene_path, person_path):
-    """Topic subject left (big, clear), shocked face right, diagonal split."""
-    scene = Image.open(scene_path).convert("RGB").resize((W, H))
-    person = Image.open(person_path).convert("RGB").resize((W, H))
-    # Person occupies the right ~45%, split runs diagonally.
-    mask = Image.new("L", (W, H), 0)
-    md = ImageDraw.Draw(mask)
-    md.polygon([(760, 0), (W, 0), (W, H), (640, H)], fill=255)
-    img = Image.composite(person, scene, mask)
-    d = ImageDraw.Draw(img)
-    # Glow outline around shocked cutout side (locked viral style)
-    for wdt, col in [(34,(255,205,0)),(22,(255,120,0)),(12,(255,255,255))]:
-        d.line([(760, 0), (640, H)], fill=col, width=wdt)
-    return img
+def _cover(path):
+    """Resize+crop to fill 1280x720 without distortion."""
+    img = Image.open(path).convert("RGB")
+    scale = max(W / img.width, H / img.height)
+    img = img.resize((int(img.width * scale) + 1, int(img.height * scale) + 1))
+    x = (img.width - W) // 2
+    y = (img.height - H) // 2
+    return img.crop((x, y, x + W, y + H))
 
 
 def make_thumbnail(bg_image, text, out_path, person_image=None):
-    if person_image and os.path.exists(person_image):
-        img = _composite(bg_image, person_image)
-    else:
-        img = Image.open(bg_image).convert("RGB").resize((W, H))
-    img = _vivid(img)
+    # person_image kept for API compatibility; viral style uses ONE
+    # huge subject scene only — no pasted cutout, no divider.
+    img = _vivid(_cover(bg_image))
     img = _vignette(img)
-    draw = ImageDraw.Draw(img)
-    font = _font(118)
-    words = text.upper().split()[:5]  # locked: 2-5 huge words only
-    lines = _wrap(" ".join(words), font, draw, W - 140)
-    while len(lines) > 2 and font.size > 64:
-        font = _font(font.size - 8)
-        words = text.upper().split()[:5]  # locked: 2-5 huge words only
-    lines = _wrap(" ".join(words), font, draw, W - 140)
-    lines = lines[:2]
-    styles = [((220, 15, 15), (255, 255, 255)),
-              ((255, 205, 0), (10, 10, 10))]
-    heights = []
-    probe = ImageDraw.Draw(img)
-    for line in lines:
-        f = _font(118)
-        while probe.textlength(line, font=f) > W - 140 and f.size > 56:
-            f = _font(f.size - 6)
-        heights.append(probe.textbbox((0, 0), line, font=f)[3] + 36)
-    y = H - sum(heights) - 26 - 12 * (len(lines) - 1)
-    for i, line in enumerate(lines):
-        bg, fg = styles[i % 2]
-        y += _banner(img, line, y, bg, fg) + 12
+    words = (text or "").upper().split()[:3]  # locked: 2-3 words max
+    if words:
+        draw = ImageDraw.Draw(img)
+        # One word per line, huge, top-left, thick outline.
+        size = 170
+        while size > 70:
+            font = _font(size)
+            if all(draw.textlength(w, font=font) <= W * 0.62 for w in words):
+                break
+            size -= 10
+        font = _font(size)
+        y = 36
+        for i, w in enumerate(words):
+            fill = (255, 214, 0) if i == len(words) - 1 else (255, 255, 255)
+            draw.text((44, y), w, font=font, fill=fill,
+                      stroke_width=max(8, size // 12), stroke_fill=(0, 0, 0))
+            y += int(size * 1.08)
     img.save(out_path, "JPEG", quality=92)
     print("Wrote thumbnail %s" % out_path)
     return out_path
