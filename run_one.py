@@ -177,17 +177,24 @@ def main():
             script["tags"], publish_at=publish_at_for(index))
         result["video_id"] = video_id
         result["url"] = url
-        # Daily Short: vertical cut, peak 12PM ET next day.
-        try:
-            from make_short import make_short, short_publish_at
-            short_path = os.path.join(work_dir, "short.mp4")
-            make_short(video_path, short_path, script.get("short_hook") or script["title"])
-            sid, surl = upload_full(short_path, thumb_path,
-                (script["title"][:80] + " #Shorts"), description,
-                script["tags"] + ["shorts"], publish_at=short_publish_at())
-            result["short_id"] = sid; result["short_url"] = surl
-        except Exception as e:
-            print("Short failed (long ok):", e); result["short_error"] = str(e)
+        # Daily 2 Shorts from same long video: hook part 12PM ET,
+        # mid/twist part 7PM ET, both next day (1-day-ahead schedule).
+        from make_short import make_short, short_publish_at
+        dur = result.get("duration_s") or 120
+        shorts = [
+            (1, 0, script.get("short_hook") or script["title"], 12),
+            (2, max(0, dur // 2), script.get("short_hook2") or script.get("thumbnail_hook") or script["title"], 19),
+        ]
+        for num, start, hook, hour in shorts:
+            try:
+                short_path = os.path.join(work_dir, f"short{num}.mp4")
+                make_short(video_path, short_path, hook, start=start)
+                sid, surl = upload_full(short_path, thumb_path,
+                    (script["title"][:80] + " #Shorts"), description,
+                    script["tags"] + ["shorts"], publish_at=short_publish_at(hour))
+                result[f"short{num}_id"] = sid; result[f"short{num}_url"] = surl
+            except Exception as e:
+                print(f"Short{num} failed (long ok):", e); result[f"short{num}_error"] = str(e)
     with open(os.path.join(work_dir, "result.json"), "w") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, indent=2))
