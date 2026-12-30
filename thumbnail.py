@@ -81,7 +81,9 @@ def _composite(scene_path, person_path):
     md.polygon([(760, 0), (W, 0), (W, H), (640, H)], fill=255)
     img = Image.composite(person, scene, mask)
     d = ImageDraw.Draw(img)
-    d.line([(760, 0), (640, H)], fill=(255, 255, 255), width=10)
+    # Glow outline around shocked cutout side (locked viral style)
+    for wdt, col in [(34,(255,205,0)),(22,(255,120,0)),(12,(255,255,255))]:
+        d.line([(760, 0), (640, H)], fill=col, width=wdt)
     return img
 
 
@@ -94,10 +96,12 @@ def make_thumbnail(bg_image, text, out_path, person_image=None):
     img = _vignette(img)
     draw = ImageDraw.Draw(img)
     font = _font(118)
-    lines = _wrap(text.upper(), font, draw, W - 140)
+    words = text.upper().split()[:5]  # locked: 2-5 huge words only
+    lines = _wrap(" ".join(words), font, draw, W - 140)
     while len(lines) > 2 and font.size > 64:
         font = _font(font.size - 8)
-        lines = _wrap(text.upper(), font, draw, W - 140)
+        words = text.upper().split()[:5]  # locked: 2-5 huge words only
+    lines = _wrap(" ".join(words), font, draw, W - 140)
     lines = lines[:2]
     styles = [((220, 15, 15), (255, 255, 255)),
               ((255, 205, 0), (10, 10, 10))]

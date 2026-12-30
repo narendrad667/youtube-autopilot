@@ -1,6 +1,6 @@
 """One-video orchestrator for the YouTube autopilot.
 
-Usage: python run_one.py <job_index 0> [work_dir]
+Usage: python run_one.py <job_index 0-2> [work_dir]
   - Topic: today's trending pick from topics_today.json (written by the
     plan job from competitor RSS + trending news); falls back to the
     102-topic pool rotation, then to a Gemini fresh topic.
@@ -11,7 +11,7 @@ Usage: python run_one.py <job_index 0> [work_dir]
   - FFmpeg assembles the 4-5 min video with Ken Burns + SFX + music.
   - FLUX background + Pillow bold text builds the thumbnail.
   - YouTube Data API uploads it (private + publishAt at USA peak
-    hour 16:00 Eastern).
+    hours 08:00/12:00/16:00 Eastern).
 
 Env required: GEMINI_API_KEY, YT_CLIENT_ID, YT_CLIENT_SECRET,
 YT_REFRESH_TOKEN. Optional: CLOUDFLARE_ACCOUNT_ID,
@@ -38,14 +38,16 @@ from upload import upload_full
 
 
 def publish_at_for(index):
-    """Release at 16:00 US Eastern (pre-evening-peak window).
-    Next occurrence of the slot strictly
+    """Release at USA peak hours: 08:00, 12:00, 16:00 US Eastern
+    (morning + lunch + pre-evening-peak windows; studies of 100k+
+    videos put 7 AM-12 PM ET and 2-4 PM ET as the strongest publish
+    windows for a US audience). Next occurrence of the slot strictly
     after now + 30 min, so a late GitHub run still lands on a peak
     slot instead of bunching. DST handled by zoneinfo.
     Returns an RFC3339 UTC timestamp."""
     from zoneinfo import ZoneInfo
     et = ZoneInfo("America/New_York")
-    slot_hour = 16
+    slot_hour = (8, 12, 16)[index % 3]
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     now_et = now_utc.astimezone(et)
     for add_days in (0, 1):
@@ -153,12 +155,11 @@ def main():
     make_thumbnail(thumb_src, script["thumbnail_text"], thumb_path,
                    person_image=person_src if have_person else None)
 
+    # LOCKED RULE (user, repeated): description = SEO + AI-content line
+    # ONLY. Never disclose workflow, tools, image/video sources.
     description = script["description"] + (
         "\n\nWhat would YOU want us to explore next? Tell us in the comments!"
-        "\n\nVisuals: AI-generated (FLUX) + code animation | Stock: "
-        "Pexels (https://www.pexels.com) | Photos: Openverse "
-        "(https://openverse.org), NASA (https://images.nasa.gov), "
-        "Wikimedia Commons"
+        "\n\nThis video contains AI-generated content."
         "\n\n#WhatIf #Earth #Nature")
     n_clips = sum(1 for s in scene_media for m in s if m["kind"] == "video")
     n_photos = sum(1 for s in scene_media for m in s if m["kind"] == "image")
