@@ -1,0 +1,23 @@
+name: whatif-render
+on:
+  workflow_dispatch:
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu
+          pip install -q pillow
+      - name: Render test video
+        working-directory: whatif_render
+        run: python3 render.py && ffprobe -v error -show_entries format=duration,size -of csv=p=0 test_moon.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whatif-test-moon
+          path: whatif_render/test_moon.mp4
