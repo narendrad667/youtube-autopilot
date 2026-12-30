@@ -60,13 +60,17 @@ SCENES: exactly 13 scenes. For each scene give:
   Numbers must be plausible and approximate, matching the narration — never invent precise fake statistics. Other scenes: "visual": null.
 
 ALSO GIVE:
-- "title": KURZGESAGT-STYLE short curiosity title, 4-8 words, under 55 characters. Emotional hook, mystery, no clickbait caps, NO "What If" prefix, no listicle numbers. Verified examples of the style: "Something Is Very Wrong Inside Neptune", "Dying Is Complicated", "The Most Terrifying Virus on Earth", "Why Humanity Will Never Leave the Solar System", "There Are Thousands of Alien Empires". Write in that voice for this topic.
+- "title": EXACT user style: "What If <dramatic event>?" e.g. "What If the Moon Suddenly Disappeared From Earth's Sky?", "What If a Mega-Volcano Permanently Altered Earth's Stratosphere?" Under 80 chars.
 - "description": 2-3 sentences summarising the video, ending with a question inviting comments. NEVER mention tools, workflow, image/video sources, or how the video was made.
 - "tags": 8-12 short search tags.
-- "thumbnail_text": 2-3 huge words ONLY (e.g. "EARTH STOPPED"), curiosity, not repeating the full title.
+- "thumbnail_text": HUGE gradient words matching title exactly (e.g. "THE MOON DISAPPEARED?!", "MEGA-VOLCANO!").
+- "thumbnail_hook": 2 short hook lines for black banner (e.g. ["EARTH IS DOOMED?!",""] or ["STRATOSPHERE DESTROYED?!","EARTH ALTERED FOREVER?!"]).
+- "thumbnail_label": short label for arrow badge (e.g. "MOON VANISHED!") or "".
+- "thumbnail_scene": photorealistic dramatic scene prompt, subject RIGHT side, shocked person small left/bottom, label space, NO text in image.
+- "short_hook": one shocking sentence for the daily Short (max 20 words).
 
 Return ONLY a JSON object, no markdown fences, no extra text. Keys in this order:
-{{"topic": "...", "title": "...", "description": "...", "tags": [...], "thumbnail_text": "...", "total_words": 0, "scenes": [{{"narration": "...", "image_prompts": ["...", "...", "...", "..."], "sfx": "...", "visual": null}}]}}
+{{"topic": "...", "title": "...", "description": "...", "tags": [...], "thumbnail_text": "...", "thumbnail_hook": ["...","..."], "thumbnail_label": "...", "thumbnail_scene": "...", "short_hook": "...", "total_words": 0, "scenes": [{{"narration": "...", "image_prompts": ["...", "...", "...", "..."], "sfx": "...", "visual": null}}]}}
 
 TOPIC RULE: the topic must be a fresh "What If" question about Earth or nature. Do NOT reuse any of these already-used topics: {used_topics}
 """

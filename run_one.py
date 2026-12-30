@@ -47,10 +47,10 @@ def publish_at_for(index):
     Returns an RFC3339 UTC timestamp."""
     from zoneinfo import ZoneInfo
     et = ZoneInfo("America/New_York")
-    slot_hour = (8, 12, 16)[index % 3]
+    slot_hour = 16  # long 4PM ET, scheduled 1 day ahead
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     now_et = now_utc.astimezone(et)
-    for add_days in (0, 1):
+    for add_days in (1, 2):  # 1 day ahead always
         day = (now_et + datetime.timedelta(days=add_days)).date()
         target_et = datetime.datetime(
             day.year, day.month, day.day, slot_hour, 0, tzinfo=et)
@@ -81,20 +81,12 @@ def main():
             print("topics_today.json unusable (%s), using pool." % e)
     recorded = load_history()
     if not topic:
-        topic, cycle = pick_topic(index, used=recorded)
-        if cycle >= 1:
-            # Pool exhausted vs history: Gemini fresh topic, checked
-            # against full history — never a repeat.
-            with open(TOPICS_FILE) as f:
-                pool = json.load(f)
-            fresh = generate_fresh_topic(gemini_key, pool + recorded)
-            if fresh and not is_near_duplicate(fresh, pool + recorded):
-                print("Pool cycled — fresh topic from Gemini: %s" % fresh)
-                topic = fresh
-            else:
-                print("Fresh-topic call failed — reusing pool topic: %s" % topic)
-        print("Job %d — pool topic: %s" % (index, topic))
-
+        # NO TOPIC BANK: fresh trending/competitor-led topic only.
+        from script_gen import generate_fresh_topic
+        topic = generate_fresh_topic(gemini_key, recorded)
+        if not topic or is_near_duplicate(topic, recorded):
+            sys.exit("No fresh non-repeat topic (topic bank disabled).")
+        print("Fresh topic: %s" % topic)
     script = generate_script(gemini_key, used_topics=recorded[-120:],
                              topic=topic)
     if not script:
@@ -126,10 +118,10 @@ def main():
     # on the right. Falls back to first scene photo / video frame.
     from images import fetch_cloudflare
     thumb_src = os.path.join(work_dir, "thumb_bg.jpg")
-    scene_prompt = (
-        "huge clearly visible main subject of this topic filling the "
-        "whole frame, dramatic and unmistakable: %s. Vivid saturated "
-        "colors, cinematic contrast, no people" % script["title"])
+    scene_prompt = script.get("thumbnail_scene") or (
+        "photorealistic dramatic scene RIGHT side, shocked person "
+        "small bottom-left hands on head, dark left side for text, "
+        "vivid cinematic, no text: %s" % script["title"])
     person_src = os.path.join(work_dir, "thumb_person.jpg")
     person_prompt = (
         "young man with shocked terrified expression, mouth wide open, "
@@ -153,7 +145,9 @@ def main():
                         thumb_src], check=True)
     thumb_path = os.path.join(work_dir, "thumbnail.jpg")
     make_thumbnail(thumb_src, script["thumbnail_text"], thumb_path,
-                   person_image=person_src if have_person else None)
+                   person_image=person_src if have_person else None,
+                   hook_lines=script.get("thumbnail_hook"),
+                   label=script.get("thumbnail_label"))
 
     # LOCKED RULE (user, repeated): description = SEO + AI-content line
     # ONLY. Never disclose workflow, tools, image/video sources.
@@ -171,6 +165,10 @@ def main():
         "video": video_path, "thumbnail": thumb_path,
         "captions": srt_path,
     }
+    # Silence gate: no gap >1s at -35dB (user locked).
+    sil = subprocess.run(["ffmpeg","-i",video_path,"-af","silencedetect=noise=-35dB:d=1","-f","null","-"],capture_output=True,text=True)
+    if "silence_start" in sil.stderr:
+        print("WARNING silence gaps detected:", [l for l in sil.stderr.splitlines() if "silence_" in l][:6])
     if os.environ.get("DRY_RUN") == "1":
         print("DRY RUN — skipping upload.")
     else:
@@ -179,6 +177,17 @@ def main():
             script["tags"], publish_at=publish_at_for(index))
         result["video_id"] = video_id
         result["url"] = url
+        # Daily Short: vertical cut, peak 12PM ET next day.
+        try:
+            from make_short import make_short, short_publish_at
+            short_path = os.path.join(work_dir, "short.mp4")
+            make_short(video_path, short_path, script.get("short_hook") or script["title"])
+            sid, surl = upload_full(short_path, thumb_path,
+                (script["title"][:80] + " #Shorts"), description,
+                script["tags"] + ["shorts"], publish_at=short_publish_at())
+            result["short_id"] = sid; result["short_url"] = surl
+        except Exception as e:
+            print("Short failed (long ok):", e); result["short_error"] = str(e)
     with open(os.path.join(work_dir, "result.json"), "w") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result, indent=2))

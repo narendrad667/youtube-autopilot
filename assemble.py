@@ -31,7 +31,7 @@ SFX_MAP = [
     ("impact", "impact"), ("explosion", "impact"), ("crash", "impact"),
     ("boom", "impact"), ("erupt", "impact"),
     ("wave", "whoosh"), ("whoosh", "whoosh"), ("rush", "whoosh"),
-    ("silence", "silence"), ("quiet", "silence"),
+    ("silence", "whoosh"), ("quiet", "whoosh"),
 ]
 
 

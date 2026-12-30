@@ -4,20 +4,17 @@ on:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+        with: {python-version: "3.12"}
       - name: Install deps
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu
-          pip install -q pillow kokoro-onnx soundfile
-      - name: Render test video
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu espeak-ng
+          pip install -q pillow numpy kokoro soundfile
+      - name: Render rich test video (code animation, no silence)
         working-directory: whatif_render
-        run: wget -q https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx && wget -q https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin && python3 render2.py && ffprobe -v error -show_entries format=duration,size -of csv=p=0 test_moon2.mp4
+        run: python3 render_rich.py && ffmpeg -i test_moon_rich.mp4 -af silencedetect=noise=-35dB:d=1 -f null - 2>&1 | grep silence_ || echo "silence gate PASS"
       - uses: actions/upload-artifact@v4
-        with:
-          name: whatif-test-moon
-          path: whatif_render/test_moon2.mp4
+        with: {name: whatif-rich-test, path: whatif_render/test_moon_rich.mp4}

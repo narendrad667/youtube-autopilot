@@ -190,22 +190,14 @@ def pick_trending_topics(api_key, signals, used, count=1):
 
 def main():
     api_key = os.environ["GEMINI_API_KEY"]
-    with open(TOPICS_FILE) as f:
-        pool = json.load(f)
-    recorded = load_history()          # published/recorded topics
-    history = pool + [t for t in recorded if t not in pool]
+    # NO TOPIC BANK (user locked): pool/topics.json is NOT a source.
+    recorded = load_history()
+    history = recorded
     signals = gather_signals()
     topics = pick_trending_topics(api_key, signals, history, count=1)
     print("Gemini trending topics: %d" % len(topics))
-    # Fill missing slots from the pool, skipping anything published.
-    i = 0
-    while len(topics) < 1 and i < 12:
-        t, cycle = pick_topic(i, used=recorded + topics)
-        if cycle == 0 and t not in topics:
-            topics.append(t)
-        i += 1
     while len(topics) < 1:
-        # Last resort (pool exhausted): Gemini fresh topic, checked.
+        # Trending failed: Gemini fresh competitor-led topic, checked.
         from script_gen import generate_fresh_topic
         fresh = generate_fresh_topic(api_key, history + topics)
         if fresh and not is_near_duplicate(fresh, history + topics):
