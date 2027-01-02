@@ -4,7 +4,8 @@ Short 2 = mid/twist part, 7PM ET next day. Both from same long video."""
 import subprocess, datetime
 from zoneinfo import ZoneInfo
 def make_short(src, out, hook="", start=0):
-    hook=(hook or "").replace("'","").replace(":","")[:60]
+    if isinstance(hook,(list,tuple)): hook=" ".join(str(x) for x in hook)
+    hook=str(hook or "").replace("'","").replace(":","")[:60]
     vf=("crop=ih*9/16:ih,scale=1080:1920,"
         f"drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='{hook}':fontsize=54:fontcolor=yellow:borderw=6:x=(w-text_w)/2:y=120")
     subprocess.run(["ffmpeg","-y","-v","error","-ss",str(max(0,start)),"-i",src,"-t","50","-vf",vf,
